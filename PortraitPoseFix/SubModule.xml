@@ -1,0 +1,7 @@
+<Module>
+ <Name value="人物预览姿势修复 (Portrait Pose Fix)" />
+ <Id value="PortraitPoseFix" /><Version value="v1.0.0" />
+ <SingleplayerModule value="true"/><MultiplayerModule value="false"/>
+ <DependedModules><DependedModule Id="Native"/><DependedModule Id="Bannerlord.Harmony"/><DependedModule Id="SandBoxCore"/><DependedModule Id="Sandbox"/></DependedModules>
+ <SubModules><SubModule><Name value="PortraitPoseFix"/><DLLName value="PortraitPoseFix.dll"/><SubModuleClassType value="PortraitPoseFix.SubModule"/><Tags><Tag key="DedicatedServerType" value="none"/><Tag key="IsNoRenderModeElement" value="false"/></Tags></SubModule></SubModules>
+</Module>
