@@ -16,15 +16,46 @@ public sealed class SubModule : MBSubModuleBase
     private static readonly HashSet<string> seen = new();
     private Harmony harmony;
 
+    private static readonly MethodInfo OriginalGetActionSetMethod =
+        AccessTools.Method(typeof(MBGlobals), nameof(MBGlobals.GetActionSetWithSuffix),
+            new[] { typeof(Monster), typeof(bool), typeof(string) });
+    private static readonly MethodInfo ReplacementSelectPreviewSetMethod =
+        AccessTools.Method(typeof(SubModule), nameof(SelectPreviewSet),
+            new[] { typeof(Monster), typeof(bool), typeof(string) });
+    private static readonly string LogFilePath = InitLogFilePath();
+
+    private static string InitLogFilePath()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(typeof(SubModule).Assembly.Location);
+            return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, "PortraitPoseFix.log");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     protected override void OnSubModuleLoad()
     {
         base.OnSubModuleLoad();
         harmony = new Harmony(Owner);
         try
         {
+            if (OriginalGetActionSetMethod == null || OriginalGetActionSetMethod.ReturnType != typeof(MBActionSet)
+                || ReplacementSelectPreviewSetMethod == null || ReplacementSelectPreviewSetMethod.ReturnType != typeof(MBActionSet))
+            {
+                Log("patch skipped: GetActionSetWithSuffix signature mismatch");
+                return;
+            }
             foreach (string name in new[]{"InitializeAgentVisuals", "RefreshCharacterTableau"})
-                harmony.Patch(AccessTools.DeclaredMethod(typeof(CharacterTableau), name),
+            {
+                var target = AccessTools.DeclaredMethod(typeof(CharacterTableau), name);
+                if (target == null) throw new InvalidOperationException("Missing CharacterTableau." + name);
+                harmony.Patch(target,
                     transpiler: new HarmonyMethod(typeof(SubModule), nameof(UsePreviewSelector)));
+            }
             Log("installed on both character preview paths");
         }
         catch(Exception e)
@@ -36,7 +67,7 @@ public sealed class SubModule : MBSubModuleBase
 
     protected override void OnSubModuleUnloaded()
     {
-        harmony?.UnpatchAll(Owner);
+        // Intentionally avoid Harmony.UnpatchAll on exit to prevent 0xC0000005 teardown crash
         seen.Clear();
         base.OnSubModuleUnloaded();
     }
@@ -44,10 +75,11 @@ public sealed class SubModule : MBSubModuleBase
     internal static IEnumerable<CodeInstruction> UsePreviewSelector(IEnumerable<CodeInstruction> instructions)
     {
         var code = instructions.ToList();
-        var original = AccessTools.Method(typeof(MBGlobals), nameof(MBGlobals.GetActionSetWithSuffix));
-        var calls = code.Where(i => i.Calls(original)).ToList();
+        if (OriginalGetActionSetMethod == null || ReplacementSelectPreviewSetMethod == null)
+            throw new InvalidOperationException("Missing GetActionSetWithSuffix reflection target");
+        var calls = code.Where(i => i.Calls(OriginalGetActionSetMethod)).ToList();
         if(calls.Count != 1) throw new InvalidOperationException("Unexpected preview method layout");
-        calls[0].operand = AccessTools.Method(typeof(SubModule), nameof(SelectPreviewSet));
+        calls[0].operand = ReplacementSelectPreviewSetMethod;
         return code;
     }
 
@@ -78,8 +110,8 @@ public sealed class SubModule : MBSubModuleBase
     {
         try
         {
-            var dir = Path.GetDirectoryName(typeof(SubModule).Assembly.Location);
-            File.AppendAllText(Path.Combine(dir,"PortraitPoseFix.log"), DateTime.Now.ToString("s")+" "+message+Environment.NewLine);
+            if (string.IsNullOrEmpty(LogFilePath)) return;
+            File.AppendAllText(LogFilePath, DateTime.Now.ToString("s")+" "+message+Environment.NewLine);
         }
         catch(IOException) {}
         catch(UnauthorizedAccessException) {}
